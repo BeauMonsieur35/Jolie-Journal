@@ -1,25 +1,23 @@
-[
-  {
-    "Author": "BeauMonsieur",
-    "Name": "Jolie-Journal",
-    "InternalName": "JolieJournal",
-    "AssemblyVersion": "0.0.1.0",
-    "Description": "Essai : la liste des donjons et des raids, avec leur boss final en 3D.",
-    "Punchline": "Le guide des donjons, des boss et de leurs mécaniques.",
-    "ApplicableVersion": "any",
-    "RepoUrl": "https://github.com/BeauMonsieur35/Jolie-Journal",
-    "Tags": [
-      "donjon",
-      "boss",
-      "guide"
-    ],
-    "DalamudApiLevel": 15,
-    "LoadPriority": 0,
-    "IsHide": false,
-    "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/BeauMonsieur35/Jolie-Journal/releases/latest/download/JolieJournal.zip",
-    "DownloadLinkTesting": "https://github.com/BeauMonsieur35/Jolie-Journal/releases/latest/download/JolieJournal.zip",
-    "DownloadLinkUpdate": "https://github.com/BeauMonsieur35/Jolie-Journal/releases/latest/download/JolieJournal.zip",
-    "LastUpdate": "0"
-  }
-]
+[{
+  "Author": "BeauMonsieur",
+  "Name": "Jolie-Journal",
+  "InternalName": "JolieJournal",
+  "AssemblyVersion": "0.0.1.0",
+  "Description": "Essai : la liste des donjons et des raids, avec leur boss final en 3D.",
+  "Punchline": "Le guide des donjons, des boss et de leurs mécaniques.",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/BeauMonsieur35/Jolie-Journal",
+  "Tags": [
+    "donjon",
+    "boss",
+    "guide"
+  ],
+  "DalamudApiLevel": 15,
+  "LoadPriority": 0,
+  "IsHide": false,
+  "IsTestingExclusive": false,
+  "DownloadLinkInstall": "https://github.com/BeauMonsieur35/Jolie-Journal/releases/latest/download/JolieJournal.zip",
+  "DownloadLinkTesting": "https://github.com/BeauMonsieur35/Jolie-Journal/releases/latest/download/JolieJournal.zip",
+  "DownloadLinkUpdate": "https://github.com/BeauMonsieur35/Jolie-Journal/releases/latest/download/JolieJournal.zip",
+  "LastUpdate": "1798722191"
+}]
