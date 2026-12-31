@@ -4,45 +4,65 @@ using Lumina.Excel.Sheets;
 
 namespace JolieJournal;
 
-public enum Level { Normal, Brutal, Extreme, Savage, Unreal, Ultimate }
+public enum Level { Normal, Brutal, Extreme, Savage, Unreal, Ultimate, Advanced, Chaotic }
 
-// Un donjon ou un raid dans une difficulté. Model : celui du boss final, 0 pour un boss à l'allure de personnage. Dressed : il a une tenue.
-public sealed record Duty(uint Id, string Name, uint Type, uint Expansion, byte At, Level Level, uint Base, int Model, bool Dressed);
+public enum Family { Dungeon, Trial, Raid, Alliance }
+
+// Un combat dans une difficulté. Base et Model : son boss final (Base 0 : le jeu ne dit pas lequel ; Model 0 : il a l'allure d'un personnage). Dressed : il a une tenue.
+public sealed record Duty(uint Id, string Name, Family Family, uint Expansion, byte At, uint Order, Level Level, uint Zone, uint Content, uint Image, uint Base, int Model, bool Dressed);
+
+// Le même lieu dans toutes ses difficultés, de la plus simple à la plus dure.
+public sealed record Entry(string Name, Family Family, uint Expansion, byte At, uint Order, List<Duty> Duties);
 
 public static class Duties
 {
-    public const uint Dungeon = 2, Raid = 5;
-
     public static readonly string[] Expansions = { "A Realm Reborn", "Heavensward", "Stormblood", "Shadowbringers", "Endwalker", "Dawntrail" };
-    public static readonly string[] Levels = { "Normal", "Brutal", "Extrême", "Sadique", "Irréel", "Fatal" };
+    public static readonly string[] Levels = { "Normal", "Brutal", "Extrême", "Sadique", "Irréel", "Fatal", "Avancé", "Chaotique" };
+    public static readonly string[] Families = { "Donjons", "Défis", "Raids", "Alliance" };
 
     // Le jeu écrit la difficulté à la fin du nom.
     private static readonly (string End, Level Level)[] Ends =
     {
-        (" (brutal)", Level.Brutal), (" (extrême)", Level.Extreme), (" (sadique)", Level.Savage), (" (irréel)", Level.Unreal), (" (fatal)", Level.Ultimate),
+        (" (brutal)", Level.Brutal), (" (extrême)", Level.Extreme), (" (sadique)", Level.Savage), (" (irréel)", Level.Unreal), (" (fatal)", Level.Ultimate), (" (avancé)", Level.Advanced), (" (chaotique)", Level.Chaotic),
     };
 
-    // Pour l'essai : seulement ceux dont le jeu donne le modèle du boss final.
-    public static List<Duty> Read()
+    public static List<Entry> Read()
     {
         var list = new List<Duty>();
-        var french = Dalamud.Game.ClientLanguage.French;
         var contents = Plugin.DataManager.GetExcelSheet<InstanceContent>();
-        foreach (var row in Plugin.DataManager.GetExcelSheet<ContentFinderCondition>(french))
+        foreach (var row in Plugin.DataManager.GetExcelSheet<ContentFinderCondition>(Dalamud.Game.ClientLanguage.French))
         {
-            if (row.ContentLinkType != 1 || row.PvP || row.ContentType.RowId is not (Dungeon or Raid) || row.Name.IsEmpty) continue;
-            if (!contents.TryGetRow(row.Content.RowId, out var content) || content.BNpcBaseBoss.RowId == 0 || content.BNpcBaseBoss.ValueNullable is not { } boss) continue;
-            // 1 : personnage, 2 et 3 : créature. Les autres n'ont rien à montrer.
-            if (boss.ModelChara.ValueNullable is not { } model || model.Type is not (1 or 2 or 3) || model.Type == 1 && boss.BNpcCustomize.RowId == 0) continue;
+            if (row.ContentLinkType != 1 || row.PvP || row.Name.IsEmpty) continue;
+            Family? family = row.ContentType.RowId switch
+            {
+                2 or 30 => Family.Dungeon, // 30 : donjons à embranchements
+                4 => Family.Trial,
+                5 when row.ContentMemberType.RowId == 4 => Family.Alliance,
+                5 or 28 => Family.Raid, // 28 : fatals
+                37 => Family.Alliance, // chaotique
+                _ => null,
+            };
+            if (family == null) continue;
             var name = row.Name.ExtractText();
             var level = Level.Normal;
             foreach (var (end, found) in Ends)
                 if (name.EndsWith(end, StringComparison.OrdinalIgnoreCase)) (name, level) = (name[..^end.Length], found);
-            name = char.ToUpper(name[0]) + name[1..];
-            list.Add(new Duty(row.RowId, name, row.ContentType.RowId, row.TerritoryType.Value.ExVersion.RowId, row.ClassJobLevelRequired, level, boss.RowId, model.Type == 1 ? 0 : (int)model.RowId, boss.NpcEquip.RowId != 0));
+
+            // Modèle 1 : personnage, 2 et 3 : créature. Les autres n'ont rien à montrer.
+            var (boss, model, dressed) = (0u, 0, false);
+            if (contents.TryGetRow(row.Content.RowId, out var content) && content.BNpcBaseBoss.RowId != 0 && content.BNpcBaseBoss.ValueNullable is { } b
+                && b.ModelChara.ValueNullable is { } m && (m.Type is 2 or 3 || m.Type == 1 && b.BNpcCustomize.RowId != 0))
+                (boss, model, dressed) = (b.RowId, m.Type == 1 ? 0 : (int)m.RowId, b.NpcEquip.RowId != 0);
+            list.Add(new Duty(row.RowId, Guide.Upper(name), family.Value, row.TerritoryType.Value.ExVersion.RowId, row.ClassJobLevelRequired, row.SortKey, level,
+                row.TerritoryType.RowId, row.Content.RowId, row.Image, boss, model, dressed));
         }
 
-        return list.OrderBy(d => d.Expansion).ThenBy(d => d.At).ThenBy(d => d.Id).ToList();
+        return list.GroupBy(d => (d.Family, d.Name)).Select(g =>
+        {
+            // Une même difficulté en double : celle qui a une fiche.
+            var duties = g.GroupBy(d => d.Level).Select(l => l.OrderByDescending(d => Guide.Has(d.Zone)).ThenByDescending(d => d.Id).First()).OrderBy(d => d.Level).ToList();
+            return new Entry(g.Key.Name, g.Key.Family, duties[0].Expansion, duties[0].At, duties[0].Order, duties);
+        }).OrderBy(e => e.Expansion).ThenBy(e => e.At).ThenBy(e => e.Order).ToList();
     }
 
     // Corps et tenue d'un boss à l'allure de personnage. Une créature garde un corps ordinaire : son modèle le remplace.

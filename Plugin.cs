@@ -17,15 +17,17 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static IObjectTable Objects { get; private set; } = null!;
     [PluginService] internal static IFramework Framework { get; private set; } = null!;
     [PluginService] internal static ISigScanner Scanner { get; private set; } = null!;
+    [PluginService] internal static ITextureProvider Textures { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
 
+    private readonly Config config = PluginInterface.GetPluginConfig() as Config ?? new Config();
     private readonly Stage stage = new();
     private readonly Window window;
 
     public Plugin()
     {
-        window = new Window(stage);
+        window = new Window(stage, config);
         Commands.AddHandler(Command, new CommandInfo((_, _) => window.Toggle()) { HelpMessage = "Ouvre Jolie-Journal. Plus court : /jj" });
         Commands.AddHandler(Short, new CommandInfo((_, _) => window.Toggle()) { ShowInHelp = false });
         PluginInterface.UiBuilder.Draw += Draw;
@@ -38,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenMainUi -= window.Open;
         Commands.RemoveHandler(Command);
         Commands.RemoveHandler(Short);
+        window.Dispose();
         Framework.RunOnFrameworkThread(stage.Dispose).Wait(2000);
     }
 
