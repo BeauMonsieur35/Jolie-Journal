@@ -12,6 +12,7 @@
     "boss",
     "guide"
   ],
+  "IconUrl": "https://raw.githubusercontent.com/BeauMonsieur35/Jolie-Journal/main/icon.png",
   "DalamudApiLevel": 15,
   "LoadPriority": 0,
   "IsHide": false,

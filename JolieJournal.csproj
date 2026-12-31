@@ -9,5 +9,6 @@
     <EmbeddedResource Include="Donnees\fiches.txt" />
     <EmbeddedResource Include="images\mecaniques.png" />
     <EmbeddedResource Include="Polices\*.ttf" />
+    <None Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
