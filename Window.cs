@@ -6,7 +6,7 @@ using Dalamud.Interface.Utility;
 
 namespace JolieJournal;
 
-// La fenêtre : les lieux à gauche, leurs boss au milieu, le boss en image et ses mécaniques à droite.
+// La fenêtre : les lieux à gauche, le boss en image et la liste au milieu, les mécaniques à droite sur toute la hauteur.
 public sealed partial class Window : IDisposable
 {
     private const float TextSize = 20, TitleSize = 26;
@@ -50,6 +50,7 @@ public sealed partial class Window : IDisposable
     {
         open = true;
         Theme.Refresh();
+        MapButton.Refresh();
         try { entries ??= Duties.Read(); }
         catch (Exception e)
         {
@@ -128,15 +129,19 @@ public sealed partial class Window : IDisposable
         ImGui.SetCursorPos(new Vector2(pad, MathF.Round(56 * scale) + ImGui.GetFrameHeight() + MathF.Round(8 * scale)));
         Ui.Search("##recherche", ref search, wide);
         var top = MathF.Round(56 * scale) + ImGui.GetFrameHeight() * 2 + MathF.Round(18 * scale);
-        var foot = MathF.Round(44 * scale);
+        var foot = MathF.Round(74 * scale);
         ImGui.SetCursorPos(new Vector2(pad, top));
         if (ImGui.BeginChild("lieux", new Vector2(width - pad - 2, height - top - foot))) DrawEntries(scale);
         ImGui.EndChild();
 
         var hide = config.HideSpoilers;
         ImGui.SetCursorPos(new Vector2(pad, height - foot + MathF.Round(12 * scale)));
-        if (!Ui.Switch("Anti-spoiler", ref hide, "Floute le nom et l'apparence des boss que tu n'as pas encore vaincus.\nUn combat terminé, dans n'importe quelle difficulté, n'est plus flouté.")) return;
-        config.HideSpoilers = hide;
+        var changed = Ui.Switch("Anti-spoiler", ref hide, "Floute le nom et l'apparence des boss que tu n'as pas encore vaincus.\nUn combat terminé, dans n'importe quelle difficulté, n'est plus flouté.");
+        var button = config.ShowButton;
+        ImGui.SetCursorPos(new Vector2(pad, height - foot + MathF.Round(42 * scale)));
+        changed |= Ui.Switch("Bouton sur la carte", ref button, "Le spriggan à côté de la mini-carte ouvre et ferme cette fenêtre.\nIl se range à la suite des boutons de Jolie-Auras et de Jolie-Miroir.");
+        if (!changed) return;
+        (config.HideSpoilers, config.ShowButton) = (hide, button);
         Plugin.PluginInterface.SavePluginConfig(config);
     }
 
@@ -232,7 +237,7 @@ public sealed partial class Window : IDisposable
     private bool Secret() => config.HideSpoilers && entry != null
         && !(Plugin.ClientState.IsLoggedIn && entry.Duties.Exists(d => FFXIVClientStructs.FFXIV.Client.Game.UI.UIState.IsInstanceContentCompleted(d.Content)));
 
-    // --- La page : boss au milieu, image et mécaniques à droite.
+    // --- La page : l'image et les boss au milieu, les mécaniques à droite sur toute la hauteur.
     private void DrawPage(float left, float top, Vector2 size, float scale)
     {
         if (duty == null) return;
@@ -242,11 +247,19 @@ public sealed partial class Window : IDisposable
         var pad = MathF.Round(16 * scale);
         var x = left + pad;
         var high = size.Y - top - pad;
+        var middle = MathF.Round(Math.Clamp((size.X - left) * 0.34f, 210 * scale, 340 * scale));
+        // Assez de place sous l'image pour tous les boss, tant que la fenêtre n'est pas trop petite.
+        var line = ImGui.GetFontSize();
+        var rows = list.Count > 1 ? line * 1.5f + list.Count * (MathF.Round(line * 1.6f) + ImGui.GetStyle().ItemSpacing.Y) + 10 * scale : 0;
+        var picture = MathF.Round(Math.Clamp(high - rows, 150 * scale, middle * 1.2f));
+        ImGui.SetCursorPos(new Vector2(x, top));
+        // Le jeu ne donne le modèle que du dernier boss.
+        DrawPicture(new Vector2(middle, picture), list.Count > 0 ? list[boss].Name : string.Empty, duty.Base != 0 && boss >= list.Count - 1, secret, scale);
         if (list.Count > 1)
         {
-            var middle = MathF.Round(220 * scale);
-            ImGui.SetCursorPos(new Vector2(x, top));
-            if (ImGui.BeginChild("boss", new Vector2(middle, high)))
+            var under = top + picture + MathF.Round(10 * scale);
+            ImGui.SetCursorPos(new Vector2(x, under));
+            if (ImGui.BeginChild("boss", new Vector2(middle, size.Y - under - pad)))
             {
                 using (Ui.Heading()) ImGui.TextColored(Ui.TitleInk, "Boss");
                 for (var i = 0; i < list.Count; i++)
@@ -254,15 +267,10 @@ public sealed partial class Window : IDisposable
             }
 
             ImGui.EndChild();
-            x += middle + pad;
         }
 
+        x += middle + pad;
         var wide = size.X - x - pad;
-        var picture = MathF.Round(Math.Clamp(high * 0.42f, 150 * scale, 380 * scale));
-        ImGui.SetCursorPos(new Vector2(x, top));
-        // Le jeu ne donne le modèle que du dernier boss.
-        DrawPicture(new Vector2(wide, picture), list.Count > 0 ? list[boss].Name : string.Empty, duty.Base != 0 && boss >= list.Count - 1, secret, scale);
-        top += picture + MathF.Round(10 * scale);
         ImGui.SetCursorPos(new Vector2(x, top));
         if (list.Count == 0)
         {
@@ -316,14 +324,14 @@ public sealed partial class Window : IDisposable
         using (Fonts.Push(titleFont, TitleSize * scale))
         {
             var place = new Vector2(at.X + pad, at.Y + room.Y - ImGui.GetFontSize() - 9 * scale);
-            if (secret) Blur.Text(place, Ui.Short(name, room.X * 0.7f), Ui.Cream);
-            else draw.AddText(place, ImGui.GetColorU32(Ui.Cream), Ui.Short(name, room.X * 0.7f));
+            if (secret) Blur.Text(place, Ui.Short(name, room.X - pad * 2), Ui.Cream);
+            else draw.AddText(place, ImGui.GetColorU32(Ui.Cream), Ui.Short(name, room.X - pad * 2));
         }
 
         if (note.Length > 0) draw.AddText(at + new Vector2(pad, 9 * scale), ImGui.GetColorU32(Ui.Cream), Ui.Short(note, room.X - pad * 2));
         if (!alive || note.Length > 0) return;
         var width = ImGui.CalcTextSize("Recentrer").X + 22 * scale;
-        ImGui.SetCursorScreenPos(at + room - new Vector2(width + pad, ImGui.GetFrameHeight() + 9 * scale));
+        ImGui.SetCursorScreenPos(at + new Vector2(room.X - width - 9 * scale, 9 * scale));
         if (ImGui.Button("Recentrer", new Vector2(width, 0))) stage.ResetView();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sur l'image : glisse pour tourner, molette pour zoomer,\nclic droit et glisse pour déplacer.");
     }

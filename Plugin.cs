@@ -30,6 +30,7 @@ public sealed class Plugin : IDalamudPlugin
         window = new Window(stage, config);
         Commands.AddHandler(Command, new CommandInfo((_, _) => window.Toggle()) { HelpMessage = "Ouvre Jolie-Journal. Plus court : /jj" });
         Commands.AddHandler(Short, new CommandInfo((_, _) => window.Toggle()) { ShowInHelp = false });
+        MapButton.Refresh();
         PluginInterface.UiBuilder.Draw += Draw;
         PluginInterface.UiBuilder.OpenMainUi += window.Open;
     }
@@ -46,6 +47,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void Draw()
     {
+        if (MapButton.Draw(config)) window.Toggle();
         window.Draw();
         Escape.Draw();
     }
