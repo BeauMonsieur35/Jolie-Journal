@@ -6,8 +6,8 @@ namespace JolieJournal;
 
 public enum Level { Normal, Brutal, Extreme, Savage, Unreal, Ultimate }
 
-// Un donjon ou un raid dans une difficulté. Model : celui du boss final, 0 pour un boss à l'allure de personnage.
-public sealed record Duty(uint Id, string Name, uint Type, uint Expansion, byte At, Level Level, uint Base, int Model);
+// Un donjon ou un raid dans une difficulté. Model : celui du boss final, 0 pour un boss à l'allure de personnage. Dressed : il a une tenue.
+public sealed record Duty(uint Id, string Name, uint Type, uint Expansion, byte At, Level Level, uint Base, int Model, bool Dressed);
 
 public static class Duties
 {
@@ -39,7 +39,7 @@ public static class Duties
             foreach (var (end, found) in Ends)
                 if (name.EndsWith(end, StringComparison.OrdinalIgnoreCase)) (name, level) = (name[..^end.Length], found);
             name = char.ToUpper(name[0]) + name[1..];
-            list.Add(new Duty(row.RowId, name, row.ContentType.RowId, row.TerritoryType.Value.ExVersion.RowId, row.ClassJobLevelRequired, level, boss.RowId, model.Type == 1 ? 0 : (int)model.RowId));
+            list.Add(new Duty(row.RowId, name, row.ContentType.RowId, row.TerritoryType.Value.ExVersion.RowId, row.ClassJobLevelRequired, level, boss.RowId, model.Type == 1 ? 0 : (int)model.RowId, boss.NpcEquip.RowId != 0));
         }
 
         return list.OrderBy(d => d.Expansion).ThenBy(d => d.At).ThenBy(d => d.Id).ToList();
@@ -51,8 +51,8 @@ public static class Duties
         var data = new CharaViewModelData();
         var body = data.CustomizeData.Data;
         (body[0], body[2], body[3], body[4], body[5], body[6]) = (1, 1, 50, 1, 1, 1);
-        if (duty.Model != 0 || !Plugin.DataManager.GetExcelSheet<BNpcBase>().TryGetRow(duty.Base, out var row)) return data;
-        if (row.BNpcCustomize.ValueNullable is { } c)
+        if (!Plugin.DataManager.GetExcelSheet<BNpcBase>().TryGetRow(duty.Base, out var row)) return data;
+        if (duty.Model == 0 && row.BNpcCustomize.ValueNullable is { } c)
         {
             byte[] all =
             {
@@ -62,7 +62,8 @@ public static class Duties
             all.CopyTo(body);
         }
 
-        if (row.NpcEquip.ValueNullable is { } g)
+        // Certaines créatures ont aussi une tenue : elle choisit leur variante.
+        if (row.NpcEquip.RowId != 0 && row.NpcEquip.ValueNullable is { } g)
         {
             Wear(0, g.ModelHead, g.DyeHead.RowId, g.Dye2Head.RowId);
             Wear(1, g.ModelBody, g.DyeBody.RowId, g.Dye2Body.RowId);
@@ -74,6 +75,7 @@ public static class Duties
             Wear(7, g.ModelWrists, g.DyeWrists.RowId, g.Dye2Wrists.RowId);
             Wear(8, g.ModelRightRing, g.DyeRightRing.RowId, g.Dye2RightRing.RowId);
             Wear(9, g.ModelLeftRing, g.DyeLeftRing.RowId, g.Dye2LeftRing.RowId);
+            if (duty.Model != 0) return data;
             data.WeaponModelIds[0].Value = Arm(g.ModelMainHand, g.DyeMainHand.RowId, g.Dye2MainHand.RowId);
             data.WeaponModelIds[1].Value = Arm(g.ModelOffHand, g.DyeOffHand.RowId, g.Dye2OffHand.RowId);
         }

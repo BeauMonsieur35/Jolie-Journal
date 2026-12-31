@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
@@ -12,19 +13,21 @@ using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 namespace JolieJournal;
 
 // Le boss en 3D, dessiné par le moteur d'aperçu du jeu (celui de la fiche de personnage) dans une image à part.
-// Le jeu crée le corps à la première image, d'après un numéro de modèle : on y met celui du boss juste avant.
+// Le jeu prépare toujours un personnage. Pour une créature : ce corps est retiré avant d'être montré, le jeu reçoit le modèle du boss, et crée le bon corps à l'image suivante.
 public sealed unsafe class Stage : IDisposable
 {
     private const uint Slot = 6;                // Jolie-Miroir se sert de la 7
     private const ushort Body = 240 + (int)Slot; // place du personnage de cet aperçu dans la liste du jeu
-    private const uint Ready = 6;
+    private const uint Waiting = 3, Ready = 6; // étapes de l'aperçu : il attend le corps, il est montré
     private const float Start0 = 3, Near = 0.5f, Far = 5, Notch = 0.2f, Mouse = 0.01f; // unités de la caméra du jeu, voir Jolie-Miroir
     private const float Aimed = 1.4f, Tall = 2.1f; // hauteur visée par la caméra, et taille donnée au boss
 
     private CharaView* view;
     private Duty? asked, shown;
     private DateTime askedAt, startedAt;
-    private bool broken;
+    private bool broken, swap, placed;
+    // Donne à un personnage son modèle, son squelette et son animation : personnage, modèle, corps, tenue, lunettes, échelle.
+    private readonly delegate* unmanaged<CharacterSetupContainer*, int, CustomizeData*, EquipmentModelId*, ushort*, float, byte> dress;
     private float yaw, height = Start0, size;
     private Vector2 pan;
     private int measures;
@@ -32,7 +35,13 @@ public sealed unsafe class Stage : IDisposable
 
     public string? Trouble { get; private set; }
 
-    public Stage() => Plugin.Framework.Update += Tick;
+    public Stage()
+    {
+        if (Plugin.Scanner.TryScanText("40 55 56 57 41 54 41 56 41 57 48 81 EC 88 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 50 4C 8B BC 24 E0 00 00 00", out var at))
+            dress = (delegate* unmanaged<CharacterSetupContainer*, int, CustomizeData*, EquipmentModelId*, ushort*, float, byte>)at;
+        else Plugin.Log.Warning("Aperçu : les créatures ne peuvent pas être montrées avec cette version du jeu");
+        Plugin.Framework.Update += Tick;
+    }
 
     public void Dispose()
     {
@@ -86,7 +95,7 @@ public sealed unsafe class Stage : IDisposable
 
     private bool Shown => view != null && view->State == Ready;
 
-    private static string? Unsafe()
+    private static string? Blocked()
     {
         var c = Plugin.Condition;
         if (Plugin.Objects.LocalPlayer == null || c[ConditionFlag.BetweenAreas] || c[ConditionFlag.BetweenAreas51] || c[ConditionFlag.LoggingOut] || c[ConditionFlag.CreatingCharacter]) return "Pas pendant un chargement.";
@@ -101,8 +110,7 @@ public sealed unsafe class Stage : IDisposable
         try
         {
             if (asked is not { } duty || (DateTime.UtcNow - askedAt).TotalSeconds > 0.5) { Stop(); return; }
-            Trouble = Unsafe();
-            if (Trouble != null) { Stop(); return; }
+            if (Blocked() is { } why) { Stop(); Trouble = why; return; }
             // Le jeu a repris la place pour une de ses fenêtres : on la lui laisse.
             if (view != null && Taken()) { Leave(); return; }
             if (view == null || shown != duty)
@@ -112,8 +120,16 @@ public sealed unsafe class Stage : IDisposable
                 if (!Begin(duty)) return;
             }
 
+            if (swap && view->State >= Waiting) Swap();
             view->Render(FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance()->FrameCounter);
-            if (Shown) Fit();
+            if (swap && view->State >= Waiting)
+            {
+                // Le personnage de départ : retiré, et l'aperçu attend de nouveau un corps.
+                view->GetCharacter()->DisableDraw();
+                view->State = Waiting;
+            }
+            else if (Shown) Fit();
+            if (size == 0 && (DateTime.UtcNow - startedAt).TotalSeconds > 8) Trouble = "Ce boss ne s'est pas chargé.";
         }
         catch (Exception e)
         {
@@ -123,9 +139,21 @@ public sealed unsafe class Stage : IDisposable
         }
     }
 
+    private void Swap()
+    {
+        swap = false;
+        var body = view->GetCharacter();
+        if (body == null || shown == null) return;
+        var data = Duties.Look(shown);
+        var worn = shown.Dressed ? (EquipmentModelId*)Unsafe.AsPointer(ref data.EquipmentModelIds[0]) : null;
+        var done = dress(&body->CharacterSetup, shown.Model, &data.CustomizeData, worn, null, 1);
+        Plugin.Log.Information($"Aperçu : modèle donné ({done}), en place {body->ModelContainer.ModelCharaId}, squelette {body->ModelContainer.ModelSkeletonId}");
+    }
+
     private bool Begin(Duty duty)
     {
         startedAt = DateTime.UtcNow;
+        if (duty.Model != 0 && dress == null) { Stop(); Trouble = "Cette créature ne peut pas être montrée avec cette version du jeu."; return false; }
         var objects = ClientObjectManager.Instance();
         if (view == null)
         {
@@ -140,16 +168,23 @@ public sealed unsafe class Stage : IDisposable
         view->SetModelData(&data);
         var body = view->GetCharacter();
         if (body == null) { Trouble = "Le jeu n'a plus de place pour cet aperçu."; Stop(); return false; }
-        body->ModelContainer.ModelCharaId = duty.Model;
+        swap = duty.Model != 0;
+        placed = false;
+        Trouble = null;
         (shown, size, measures, yaw, height, pan) = (duty, 0, 0, 0, Start0, Vector2.Zero);
         Plugin.Log.Information($"Aperçu : {duty.Name} ({duty.Level}), base {duty.Base}, modèle {duty.Model}");
         return true;
     }
 
+    // Le jeu donne à chaque aperçu sa caméra : ce n'est plus la nôtre quand une de ses fenêtres a pris la place.
+    // Ne vaut que si on l'y a déjà vue : une mise à jour du jeu peut déplacer cette case.
     private bool Taken()
     {
-        var body = view->GetCharacter();
-        return body == null || shown != null && body->ModelContainer.ModelCharaId != shown.Model;
+        var cameras = CameraManager.Instance();
+        if (cameras == null || view->Camera == null) return false;
+        var mine = *(void**)((byte*)cameras + 0xA0 + Slot * 8) == view->Camera;
+        if (mine) placed = true;
+        return placed && !mine;
     }
 
     // Donne au boss une taille qui remplit l'image, et le centre. Mesuré sur ses os pendant une seconde, le temps que sa pose se mette en place.
